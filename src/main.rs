@@ -43,7 +43,7 @@ async fn main() {
 
 			let state = state::create_quiz_state(root, config);
 			let sse = server::start(&state, socket).await;
-			cli::start(state, sse).await;
+			cli::start(state, sse, socket).await;
         },
         Err(e) => {
             println!("{}", e);

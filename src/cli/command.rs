@@ -1,3 +1,4 @@
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use tabular::{Row, Table};
 use tokio::io::{self, AsyncBufReadExt, BufReader};
 
@@ -273,5 +274,66 @@ pub async fn import_backup(state: QuizStateService, sse: SseService, file: Strin
             }
         },
         Err(e) => println!("An error occurred while trying to import backup: {}", e),
+    }
+}
+
+fn slides_url(socket: SocketAddr, join: Option<&str>) -> String {
+    let mut socket = socket;
+    if socket.ip().is_unspecified() {
+        socket.set_ip(Ipv4Addr::LOCALHOST.into());
+    }
+    let host = if socket.port() == 80 {
+        match socket.ip() {
+            IpAddr::V4(ip) => ip.to_string(),
+            IpAddr::V6(ip) => format!("[{}]", ip),
+        }
+    } else {
+        socket.to_string()
+    };
+    let mut url = format!("http://{}/slides/", host);
+    if let Some(join) = join {
+        url.push_str("?join=");
+        for byte in join.bytes() {
+            match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => url.push(byte as char),
+                _ => url.push_str(&format!("%{:02X}", byte)),
+            }
+        }
+    }
+    url
+}
+
+fn open_in_browser(url: &str) -> std::io::Result<std::process::Child> {
+    use std::process::Command;
+    // rundll32 avoids cmd.exe interpreting characters like % in the url
+    #[cfg(target_os = "windows")]
+    return Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(target_os = "macos")]
+    return Command::new("open").arg(url).spawn();
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    return Command::new("xdg-open").arg(url).spawn();
+}
+
+pub fn open_slides(socket: SocketAddr, join: Option<String>) {
+    let join = join.map(|mut join| { unquote(&mut join); join });
+    let url = slides_url(socket, join.as_deref());
+    match open_in_browser(&url) {
+        Ok(_) => println!("Opened slides: {}", url),
+        Err(e) => println!("Could not open a browser ({}), open the slides manually: {}", e, url),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slides_url_with_and_without_join() {
+        let socket: SocketAddr = "192.168.1.5:80".parse().unwrap();
+        assert_eq!(slides_url(socket, None), "http://192.168.1.5/slides/");
+        assert_eq!(slides_url(socket, Some("oudejaarsquiz.be")), "http://192.168.1.5/slides/?join=oudejaarsquiz.be");
+        assert_eq!(slides_url(socket, Some("https://quiz.be/?a=1&b")), "http://192.168.1.5/slides/?join=https%3A%2F%2Fquiz.be%2F%3Fa%3D1%26b");
+        assert_eq!(slides_url("0.0.0.0:8080".parse().unwrap(), None), "http://127.0.0.1:8080/slides/");
+        assert_eq!(slides_url("[::1]:80".parse().unwrap(), None), "http://[::1]/slides/");
     }
 }

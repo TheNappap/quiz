@@ -4,6 +4,7 @@ mod command;
 mod print;
 
 use clap::{Parser, Subcommand, builder::NonEmptyStringValueParser};
+use std::net::SocketAddr;
 use tokio::io::{self, BufReader, AsyncBufReadExt};
 use crate::{server::SseService, state::QuizStateService};
 
@@ -81,9 +82,15 @@ enum QuizCommand {
         #[arg(value_parser=NonEmptyStringValueParser::new())]
         file: String
     },
+    /// Opens the slides in the default browser.
+    Slides{
+        /// Address shown to players for joining, e.g. a domain name. Defaults to the address of the server.
+        #[arg(value_parser=NonEmptyStringValueParser::new())]
+        join: Option<String>
+    },
 }
 
-pub async fn start(state: QuizStateService, sse: SseService) {
+pub async fn start(state: QuizStateService, sse: SseService, socket: SocketAddr) {
     loop{
         quiz_command_prefix!();
         let mut input = String::new();
@@ -111,6 +118,7 @@ pub async fn start(state: QuizStateService, sse: SseService) {
             QuizCommand::Bonus { user, bonus} => command::add_bonus(state.clone(), user, bonus).await,
             QuizCommand::Backup { file } => command::backup(state.clone(), file).await,
             QuizCommand::Import { file } => command::import_backup(state.clone(),sse.clone(), file).await,
+            QuizCommand::Slides { join } => command::open_slides(socket, join),
         }
     }
     sse.close().await;
