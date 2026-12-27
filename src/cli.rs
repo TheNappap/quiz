@@ -34,11 +34,11 @@ enum QuizCommand {
         #[arg(value_parser=NonEmptyStringValueParser::new())]
         user: String
     },
-    /// Prints the list of questions.
+    /// Prints the list of questions, grouped per round.
     Questions,
-    /// Starts the quiz and sets the status to the first question.
+    /// Starts the quiz and sets the status to the intro of the first round (or the first question).
     Start,
-    /// Sets the status to the next question or finishes the quiz if there are no more questions.
+    /// Sets the status to the next question, the end or intro of a round or finishes the quiz if there are no more questions.
     Next,
     /// Locks the current question and prevents users from submitting answers. (To unlock again, use `redo`)
     Lock,

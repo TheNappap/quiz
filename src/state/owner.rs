@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 use crate::error::{Error, QuizResult};
 
-use super::{service::QuizStateJob, Answer, AnswerType, Config, Event, Question, QuestionType, QuizStatus, Ranking, Score};
+use super::{service::QuizStateJob, status::RoundProgress, Answer, AnswerType, Config, Event, Question, QuestionType, QuizStatus, Ranking, Score};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::Receiver;
@@ -129,20 +129,22 @@ impl QuizStateOwner {
         }
     }
     
-    pub fn questions(&self) -> Vec<(String,QuestionType)> {
-        self.state.config.questions().iter().map(|q|{
-            (q.title().clone(),q.type_spec().clone())
+    pub fn questions(&self) -> Vec<(Option<String>, Vec<(String,QuestionType)>)> {
+        self.state.config.rounds().iter().map(|round|{
+            (round.title().cloned(), round.questions().iter().map(|q|{
+                (q.title().clone(),q.type_spec().clone())
+            }).collect())
         }).collect()
     }
 
     fn question(&self, index: usize) -> Option<Question> {
-        self.state.config.questions().get(index).cloned()
+        self.state.config.question_at(index).cloned()
     }
     
     pub fn ranking(&self) -> Ranking {
-        let max_score = self.state.config.questions().iter().fold(0,|acc,q| acc + q.max_score());
+        let max_score = self.state.config.questions().fold(0,|acc,q| acc + q.max_score());
         let mut scores: Vec<_> = self.state.users.iter().map(|(user, user_state)|{
-            let score = self.state.config.questions().iter().fold(0,|acc, q| {
+            let score = self.state.config.questions().fold(0,|acc, q| {
                 match user_state.answers.get(q.title()) {
                     Some((_,Score::Grade(s))) => acc + s,
                     _ => acc
@@ -160,7 +162,7 @@ impl QuizStateOwner {
             QuizStatus::Question{id,..} => *id,
             _ => return Vec::new()
         };
-        if let Some(question) = self.state.config.questions().get(cur_q) {
+        if let Some(question) = self.state.config.question_at(cur_q) {
             self.state.users.iter().filter(|(_,user_state)|{
                 user_state.answers.get(question.title()).is_none()
             })
@@ -171,12 +173,14 @@ impl QuizStateOwner {
     }
 
     pub fn ungraded_answers(&self) -> Vec<usize> {
-        let cur_q = match self.status() {
-            QuizStatus::Lobby => return Vec::new(),
-            QuizStatus::Question{id,..} => *id,
-            QuizStatus::Done => self.state.config.question_count()-1
+        let played = match self.status() {
+            QuizStatus::Lobby => 0,
+            QuizStatus::RoundStart{id} => self.state.config.first_question_of_round(*id),
+            QuizStatus::RoundEnd{id} => self.state.config.first_question_of_round(*id + 1),
+            QuizStatus::Question{id,..} => *id + 1,
+            QuizStatus::Done => self.state.config.question_count()
         };
-        self.state.config.questions()[0..=cur_q].iter()
+        self.state.config.questions().take(played)
                 .enumerate()
                 .filter(|(_,q)|{
                     self.state.users.values().fold(false, |acc, user_state|{
@@ -193,7 +197,7 @@ impl QuizStateOwner {
     pub fn answers(&self, index: usize) 
         -> Option<(HashMap<String,(String,Score)>,std::ops::RangeInclusive<usize>)>
 	{
-        let question = self.state.config.questions().get(index)?;
+        let question = self.state.config.question_at(index)?;
         Some((self.state.users.iter().map(|(user,user_state)|{
             if let Some((answer,score)) = user_state.answers.get(question.title()) 
                 { (user.clone(),(question.get_answer_string(&answer),*score)) }
@@ -212,6 +216,9 @@ impl QuizStateOwner {
         if index == question_count {
             Some(Event::Finished)
         } else {
+            let config = &self.state.config;
+            let round_id = config.round_of_question(index)?;
+            let round = config.round(round_id)?;
             self.question(index).map(|q|{
                 Event::Question {
                     title: q.title().clone(), 
@@ -219,9 +226,68 @@ impl QuizStateOwner {
                     id:index, total:question_count,
                     images: q.images().iter().filter_map(|p| p.to_str().map(|s| s.to_string())).collect(),
                     question_type: q.type_spec().into(),
+                    round: RoundProgress {
+                        id: round_id,
+                        total: config.round_count(),
+                        title: round.title().cloned(),
+                        question_id: index - config.first_question_of_round(round_id),
+                        question_total: round.questions().len(),
+                    },
                 }
             })
         }
+    }
+
+    fn round_start_event(&self, index: usize) -> Option<Event> {
+        let config = &self.state.config;
+        let round = config.round(index)?;
+        Some(Event::RoundStart {
+            id: index,
+            total: config.round_count(),
+            title: round.title()?.clone(),
+            description: round.description().cloned(),
+            question_count: round.questions().len(),
+        })
+    }
+
+    fn round_end_event(&self, index: usize) -> Option<Event> {
+        let config = &self.state.config;
+        let round = config.round(index)?;
+        Some(Event::RoundEnd {
+            id: index,
+            total: config.round_count(),
+            title: round.title()?.clone(),
+        })
+    }
+
+    /// A round with a title gets an end slide after its last question, except the last round which ends with `Finished`.
+    fn ending_round(&self, question: usize) -> Option<usize> {
+        let config = &self.state.config;
+        config.round_of_question(question).filter(|&r| {
+            r + 1 < config.round_count()
+                && config.first_question_of_round(r + 1) == question + 1
+                && config.round(r).map_or(false, |r| r.has_intro())
+        })
+    }
+
+    /// Moves to the question with the given id, or to the intro of its round when it is the first question of a round.
+    /// Moving past the last question finishes the quiz.
+    fn advance_to(&mut self, index: usize) -> Option<Event> {
+        let config = &self.state.config;
+        let intro_round = config.round_of_question(index).filter(|&r| {
+            config.first_question_of_round(r) == index && config.round(r).map_or(false, |r| r.has_intro())
+        });
+        let (event, status) = if index == config.question_count() {
+            (Some(Event::Finished), QuizStatus::Done)
+        } else if let Some(round) = intro_round {
+            (self.round_start_event(round), QuizStatus::RoundStart{id:round})
+        } else {
+            (self.question_event(index), QuizStatus::Question{id:index,locked:false})
+        };
+        if event.is_some() {
+            self.state.status = status;
+        }
+        event
     }
 
     fn answer_string(&self, answer: &Answer) -> String {
@@ -238,31 +304,34 @@ impl QuizStateOwner {
 
     pub fn start(&mut self) -> Option<Event> {
         match &self.state.status {
-            QuizStatus::Lobby => {
-                self.question_event(0).map(|e|{
-                    self.state.status = QuizStatus::Question{id:0,locked:false};
-                    e
-                })
-            },
+            QuizStatus::Lobby => self.advance_to(0),
             _ => None
         }
     }
     
     pub fn next(&mut self) -> Option<Event> {
-        match self.state.status {
-            QuizStatus::Question{id,..} => {
-                self.question_event(id+1).map(|e|{
-                    match e {
-                        Event::Question{..} => self.state.status = QuizStatus::Question{id:id+1,locked:false},
-                        Event::Finished => self.state.status = QuizStatus::Done,
-                        _ => ()
-                    }
-                    self.backup(&self.root.join(".backup_quiz")).unwrap();
+        let event = match self.state.status {
+            QuizStatus::Question{id,..} => match self.ending_round(id) {
+                Some(round) => self.round_end_event(round).map(|e|{
+                    self.state.status = QuizStatus::RoundEnd{id:round};
+                    e
+                }),
+                None => self.advance_to(id+1),
+            },
+            QuizStatus::RoundEnd{id} => self.advance_to(self.state.config.first_question_of_round(id+1)),
+            QuizStatus::RoundStart{id} => {
+                let index = self.state.config.first_question_of_round(id);
+                self.question_event(index).map(|e|{
+                    self.state.status = QuizStatus::Question{id:index,locked:false};
                     e
                 })
             },
             _ => None
+        };
+        if event.is_some() {
+            self.backup(&self.root.join(".backup_quiz")).unwrap();
         }
+        event
     }
     
     pub fn lock_question(&mut self) {
@@ -328,8 +397,68 @@ impl QuizStateOwner {
         self.state = state;
         Ok(match &self.state.status {
             QuizStatus::Question{id,..} => self.question_event(*id),
+            QuizStatus::RoundStart{id} => self.round_start_event(*id),
+            QuizStatus::RoundEnd{id} => self.round_end_event(*id),
             QuizStatus::Done => Some(Event::Finished),
             QuizStatus::Lobby => Some(Event::Lobby{users:self.state.users.keys().map(|s|s.clone()).collect()})
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn owner(config: &str) -> QuizStateOwner {
+        let root = std::env::temp_dir().join(format!("quiz_owner_test_{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        QuizStateOwner {
+            root,
+            state: QuizState { config: serde_json::from_str(config).unwrap(), status: QuizStatus::Lobby, users: HashMap::new() },
+        }
+    }
+
+    fn q(title: &str) -> String {
+        format!(r#"{{"title":"{}","grade_range":{{"min":0,"max":1}},"type_spec":"Open"}}"#, title)
+    }
+
+    fn step(event: Option<Event>) -> String {
+        match event.unwrap() {
+            Event::RoundStart{id, title, question_count, ..} => format!("round {} {} {}", id, title, question_count),
+            Event::RoundEnd{id, title, ..} => format!("end of round {} {}", id, title),
+            Event::Question{id, round, ..} => format!("question {} ({}.{})", id, round.id, round.question_id),
+            Event::Finished => "finished".into(),
+            e => panic!("unexpected event {:?}", e),
+        }
+    }
+
+    #[test]
+    fn rounds_have_an_intro_and_an_end() {
+        let mut owner = owner(&format!(r#"{{"title":"quiz","rounds":[
+            {{"title":"A","questions":[{},{}]}},
+            {{"questions":[{}]}},
+            {{"title":"C","questions":[{}]}}
+        ]}}"#, q("a"), q("b"), q("c"), q("d")));
+        assert_eq!(step(owner.start()), "round 0 A 2");
+        assert_eq!(owner.ungraded_answers(), Vec::<usize>::new());
+        assert_eq!(step(owner.next()), "question 0 (0.0)");
+        assert_eq!(step(owner.next()), "question 1 (0.1)");
+        assert_eq!(step(owner.next()), "end of round 0 A");
+        assert!(matches!(owner.status(), QuizStatus::RoundEnd{id:0}));
+        // Grading and sharing the ranking at the end of a round covers all questions of that round
+        owner.add_user("u".into()).unwrap();
+        for title in ["a", "b"] {
+            owner.state.users.get_mut("u").unwrap().answers.insert(title.into(), (AnswerType::Open("x".into()), Score::Ungraded));
+        }
+        assert_eq!(owner.ungraded_answers(), vec![0, 1]);
+        // A round without a title has no intro and no end
+        assert_eq!(step(owner.next()), "question 2 (1.0)");
+        assert_eq!(step(owner.next()), "round 2 C 1");
+        assert!(matches!(owner.status(), QuizStatus::RoundStart{id:2}));
+        assert_eq!(step(owner.next()), "question 3 (2.0)");
+        // The last round ends with the quiz itself
+        assert_eq!(step(owner.next()), "finished");
+        assert!(owner.next().is_none());
+        let _ = std::fs::remove_dir_all(owner.root());
     }
 }

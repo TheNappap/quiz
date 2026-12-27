@@ -15,10 +15,35 @@ pub enum Event {
         total: usize,
         images: Vec<String>,
         question_type: QuestionSendType,
+        round: RoundProgress,
+    },
+    /// Intro slide shown before the first question of a round.
+    RoundStart {
+        id: usize,
+        total: usize,
+        title: String,
+        description: Option<String>,
+        question_count: usize,
+    },
+    /// Shown after the last question of a round, before the ranking is shared.
+    RoundEnd {
+        id: usize,
+        total: usize,
+        title: String,
     },
     Ranking(Ranking),
     Finished,
     Closed,
+}
+
+/// Position of a question within its round.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoundProgress {
+    pub id: usize,
+    pub total: usize,
+    pub title: Option<String>,
+    pub question_id: usize,
+    pub question_total: usize,
 }
 
 impl Event {
@@ -63,6 +88,14 @@ pub struct Ranking {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum QuizStatus {
     Lobby,
+    /// Intro of a round, before its first question.
+    RoundStart{
+        id:usize
+    },
+    /// End of a round, after its last question.
+    RoundEnd{
+        id:usize
+    },
     Question{
         id:usize,
         locked:bool

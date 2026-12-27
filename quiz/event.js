@@ -50,6 +50,10 @@ function onEventMessage(ev) {
 		onLobby(data.Lobby);
 	} else if (data.Question) {
 		onQuestion(data.Question);
+	} else if (data.RoundStart) {
+		onRoundStart(data.RoundStart);
+	} else if (data.RoundEnd) {
+		onRoundEnd(data.RoundEnd);
 	} else if (data.Ranking) {
 		onRanking(data.Ranking);
 	} else if (data == "Finished") {
@@ -78,10 +82,37 @@ function onLobby(lobby) {
 	document.getElementById("main_frame").appendChild(table);
 }
 
+function onRoundStart(round) {
+	document.getElementById("sub_title").textContent = "Round " + (round.id+1) + "/" + round.total + ": " + round.title;
+	document.getElementById("q_nr").innerHTML = "";
+	var frame = document.getElementById("main_frame");
+	frame.innerHTML = "";
+	if (round.description) {
+		var p = document.createElement("p");
+		p.textContent = round.description;
+		frame.appendChild(p);
+	}
+	var count = document.createElement("p");
+	count.textContent = round.question_count + (round.question_count == 1 ? " question" : " questions");
+	frame.appendChild(count);
+}
+
+function onRoundEnd(round) {
+	document.getElementById("sub_title").textContent = "End of round " + (round.id+1) + ": " + round.title;
+	document.getElementById("q_nr").innerHTML = "";
+	document.getElementById("main_frame").innerHTML = "";
+	var p = document.createElement("p");
+	p.textContent = "Take a breather... the next round starts soon!";
+	document.getElementById("main_frame").appendChild(p);
+}
+
 function onQuestion(question) {
 	document.getElementById("main_frame").innerHTML = "";
 	document.getElementById("sub_title").innerHTML = question.display_title || question.title;
-	document.getElementById("q_nr").innerHTML = (question.id+1) + "/" + question.total;
+	var round = question.round;
+	document.getElementById("q_nr").innerHTML = round && round.title
+		? "Round " + (round.id+1) + " - " + (round.question_id+1) + "/" + round.question_total
+		: (question.id+1) + "/" + question.total;
 	var images = question.images || [];
 	var imageDiv = document.getElementById("image");
 	imageDiv.classList.toggle("grid", images.length > 1);

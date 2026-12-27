@@ -4,6 +4,21 @@ A small server backend writtin in async Rust for providing questions, answering 
 
 Features:
 * Ability to load own quiz with multi-choice, multi-option and open questions.
+* Questions are grouped in rounds. Each round with a `title` (and optional `description`) gets an intro slide before its first question and an end slide after its last question (except the last round, which ends with the quiz). At the end of a round, `grade` and `share` show the standings and `next` continues with the next round. `start`/`next` go through these slides. Question ids used by the commands (`redo`, `grade`, `qsumm`) count over all rounds. A round without a `title` has no round slides, so a quiz without rounds is a single round without title.
+  ```json
+  {
+      "title": "My quiz",
+      "rounds": [
+          {
+              "title": "Pop culture",
+              "description": "Music, series and games",
+              "questions": [
+                  { "title": "Who released the album Brat?", "grade_range": { "min": 0, "max": 1 }, "type_spec": "Open" }
+              ]
+          }
+      ]
+  }
+  ```
 * Questions can show one or more pictures with `"images": [...]` (multiple pictures are shown in a 2-column grid). The legacy `"image": "..."` is still accepted.
 * Theoretically unlimited users (but probably not practical at a certain point)
 * Automatic grading for all but open questions.

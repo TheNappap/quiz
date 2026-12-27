@@ -25,9 +25,16 @@ fn unquote(string: &mut String) {
 
 pub async fn status(state: QuizStateService) {
     print!("status: ");
-    match state.status().await {
+    let status = state.status().await;
+    match status {
         QuizStatus::Lobby => println!("In Lobby"),
         QuizStatus::Done => println!("Finished Quiz"),
+        QuizStatus::RoundStart{id} | QuizStatus::RoundEnd{id} => {
+            let rounds = state.questions().await;
+            let title = rounds.get(id).and_then(|(title,_)| title.clone()).unwrap_or_default();
+            let phase = if let QuizStatus::RoundStart{..} = status { "Start of round" } else { "End of round" };
+            println!("{}\nround: {}/{}\ntitle: {}", phase, id+1, rounds.len(), title);
+        }
         QuizStatus::Question{id,locked} => {
             let question = state.question(id).await.unwrap();
             println!("Question in progress\nid: {}\nquestion: {}", id, &question.title());
@@ -40,11 +47,20 @@ pub async fn status(state: QuizStateService) {
 
 pub async fn questions(state: QuizStateService) {
     let mut table = Table::new("\t{:<}: {:<} {:<}");
-    for (i,(title,type_)) in state.questions().await.iter().enumerate() {
-        table.add_row(Row::new()
-            .with_cell(i)
-            .with_cell(title)
-            .with_cell(type_));
+    let rounds = state.questions().await;
+    let round_count = rounds.len();
+    let mut i = 0;
+    for (r,(round_title,questions)) in rounds.into_iter().enumerate() {
+        if round_count > 1 || round_title.is_some() {
+            table.add_heading(format!("Round {}/{}: {}", r+1, round_count, round_title.unwrap_or_default()));
+        }
+        for (title,type_) in questions {
+            table.add_row(Row::new()
+                .with_cell(i)
+                .with_cell(title)
+                .with_cell(type_));
+            i += 1;
+        }
     }
     println!("{}", table);
 }
@@ -112,6 +128,9 @@ pub async fn next(state: QuizStateService, sse: SseService) {
 
     let next = state.next().await;
     if let Some(e) = next {
+        if let Event::RoundEnd{..} = e {
+            println!("End of round: use `grade` and `share` to show the standings, `next` continues with the next round.");
+        }
         sse.send_event(e).await;
     }
 }

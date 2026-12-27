@@ -6,6 +6,7 @@ const JOIN_URL = new URLSearchParams(window.location.search).get("join") || DEFA
 
 let quizTitle = "";
 let lastQuestion = null;
+let lastRoundEnd = null;
 let eventSource;
 
 function el(tag, className, text) {
@@ -87,6 +88,10 @@ function handleEvent(data) {
 		onLobby(data.Lobby);
 	} else if (data.Question) {
 		onQuestion(data.Question);
+	} else if (data.RoundStart) {
+		onRoundStart(data.RoundStart);
+	} else if (data.RoundEnd) {
+		onRoundEnd(data.RoundEnd);
 	} else if (data.Ranking) {
 		onRanking(data.Ranking);
 	} else if (data === "Finished") {
@@ -137,15 +142,46 @@ function questionHint(type) {
 	return "";
 }
 
+function onRoundStart(round) {
+	setHeader("Round " + (round.id + 1) + " / " + round.total);
+	setFooterJoin(true);
+	const children = [
+		el("div", "question_label", "Round " + (round.id + 1) + " of " + round.total),
+		el("h1", "big_title", round.title),
+	];
+	if (round.description) children.push(el("p", "subtle", round.description));
+	children.push(el("div", "hint_badge", round.question_count + (round.question_count === 1 ? " question" : " questions")));
+	setSlide("round_start center", ...children);
+}
+
+function onRoundEnd(round) {
+	lastRoundEnd = round;
+	setHeader("Round " + (round.id + 1) + " / " + round.total);
+	setFooterJoin(false);
+	setSlide("round_end center",
+		el("div", "question_label", "End of round " + (round.id + 1)),
+		el("h1", "big_title", round.title),
+		el("p", "subtle", "Take a breather... the next round starts soon!"));
+}
+
+function hasRoundTitle(question) {
+	return question.round && question.round.title;
+}
+
 function onQuestion(question) {
 	lastQuestion = question;
+	lastRoundEnd = null;
 	const nr = question.id + 1;
-	setHeader("Question " + nr + " / " + question.total, nr / question.total);
+	const round = question.round;
+	setHeader(hasRoundTitle(question)
+		? "Round " + (round.id + 1) + " · Question " + (round.question_id + 1) + " / " + round.question_total
+		: "Question " + nr + " / " + question.total,
+		nr / question.total);
 	setFooterJoin(true);
 
 	const children = [];
 	const head = el("div", "question_head");
-	head.append(el("div", "question_label", "Question " + nr));
+	head.append(el("div", "question_label", hasRoundTitle(question) ? round.title + " · Question " + (round.question_id + 1) : "Question " + nr));
 	head.append(el("h1", "question_title", question.display_title || question.title));
 	const hint = questionHint(question.question_type);
 	if (hint) head.append(el("div", "hint_badge", hint));
@@ -193,7 +229,11 @@ function onRanking(ranking) {
 
 	const children = [el("h1", "ranking_title", ranking.is_final ? "Final ranking" : "Intermediate ranking")];
 	if (!ranking.is_final) {
-		const after = lastQuestion ? "Standing after question " + (lastQuestion.id + 1) + " / " + lastQuestion.total + " · " : "";
+		const q = lastQuestion;
+		const roundDone = lastRoundEnd || (q && hasRoundTitle(q) && q.round.question_id + 1 === q.round.question_total ? q.round : null);
+		const after = roundDone ? "Standing after round " + (roundDone.id + 1) + ": " + roundDone.title + " · "
+			: q ? "Standing after question " + (q.id + 1) + " / " + q.total + " · "
+			: "";
 		children.push(el("p", "subtle", after + "Maximum score: " + ranking.max_score));
 	}
 

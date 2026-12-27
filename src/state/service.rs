@@ -18,7 +18,7 @@ pub enum QuizStateJob {
     Lobby(Return<Option<Event>>),
     AddUser(String, Return<QuizResult<()>>),
     RemoveUser(String, Return<QuizResult<()>>),
-    Questions(Return<Vec<(String, QuestionType)>>),
+    Questions(Return<Vec<(Option<String>, Vec<(String, QuestionType)>)>>),
     Question(usize, Return<Option<Question>>),
     Ranking(Return<Ranking>),
     UsersNoAnswer(Return<Vec<String>>),
@@ -99,7 +99,8 @@ impl QuizStateService {
         recv.await.expect("Receive failed")
     }
 
-    pub async fn questions(&self) -> Vec<(String, QuestionType)> {
+    /// Questions grouped per round, with the round title if it has one.
+    pub async fn questions(&self) -> Vec<(Option<String>, Vec<(String, QuestionType)>)> {
         let (send, recv) = oneshot::channel();
         self.job_channel.send(QuizStateJob::Questions(send)).await.expect("Send failed");
         recv.await.expect("Receive failed")
