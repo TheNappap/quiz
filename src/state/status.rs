@@ -13,7 +13,7 @@ pub enum Event {
         display_title: String,
         id: usize,
         total: usize,
-        image: Option<String>,
+        images: Vec<String>,
         question_type: QuestionSendType,
     },
     Ranking(Ranking),

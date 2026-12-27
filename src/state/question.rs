@@ -14,6 +14,20 @@ fn stringify_answers(options: &Vec<String>, answers: &Vec<usize>) -> String {
         })
 }
 
+fn deserialize_images<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<PathBuf>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(PathBuf),
+        Many(Vec<PathBuf>),
+    }
+    Ok(match Option::<OneOrMany>::deserialize(deserializer)? {
+        None => Vec::new(),
+        Some(OneOrMany::One(p)) => vec![p],
+        Some(OneOrMany::Many(v)) => v,
+    })
+}
+
 #[derive(Copy, Clone, Debug, Serialize, Deserialize)]
 pub struct GradeRange {
     min: usize,
@@ -32,7 +46,9 @@ pub struct Question {
     /// Optional text shown to players instead of the title. The title stays the unique key of the question.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     display_title: Option<String>,
-    image: Option<PathBuf>,
+    /// Accepts `"images": [..]` or the legacy `"image": ".."`. Multiple images are shown in a 2-column grid.
+    #[serde(default, alias = "image", deserialize_with = "deserialize_images", skip_serializing_if = "Vec::is_empty")]
+    images: Vec<PathBuf>,
     grade_range: GradeRange,
     type_spec: QuestionType,
 }
@@ -46,8 +62,8 @@ impl Question {
         self.display_title.as_ref().unwrap_or(&self.title)
     }
 
-    pub fn image(&self) -> Option<&PathBuf> {
-        self.image.as_ref()
+    pub fn images(&self) -> &Vec<PathBuf> {
+        &self.images
     }
 
     pub fn grade_range(&self) -> GradeRange {
@@ -156,4 +172,21 @@ pub enum AnswerType {
     MultiChoice(usize),
     MultiOption(Vec<usize>),
     Open(String)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(images: &str) -> Vec<PathBuf> {
+        let json = format!(r#"{{"title":"q",{}"grade_range":{{"min":0,"max":1}},"type_spec":"Open"}}"#, images);
+        serde_json::from_str::<Question>(&json).unwrap().images
+    }
+
+    #[test]
+    fn images_accept_legacy_and_list_formats() {
+        assert!(parse("").is_empty());
+        assert!(parse(r#""image":null,"#).is_empty());
+        assert_eq!(parse(r#""image":"a.png","#), vec![PathBuf::from("a.png")]);
+        assert_eq!(parse(r#""images":["a.png","b.png"],"#), vec![PathBuf::from("a.png"), PathBuf::from("b.png")]);
+    }
 }

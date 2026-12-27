@@ -80,12 +80,15 @@ function onLobby(lobby) {
 
 function onQuestion(question) {
 	document.getElementById("main_frame").innerHTML = "";
-	document.getElementById("sub_title").innerHTML = question.title;
+	document.getElementById("sub_title").innerHTML = question.display_title || question.title;
 	document.getElementById("q_nr").innerHTML = (question.id+1) + "/" + question.total;
-	if (question.image) {
+	var images = question.images || [];
+	var imageDiv = document.getElementById("image");
+	imageDiv.classList.toggle("grid", images.length > 1);
+	for (var src of images) {
 		var img = document.createElement("img");
-		img.src = question.image;
-		document.getElementById("image").appendChild(img);
+		img.src = src;
+		imageDiv.appendChild(img);
 	}
 	if (question.question_type.MultiChoice) {
 		onMultiChoice(question.title, question.question_type.MultiChoice);
