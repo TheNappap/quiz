@@ -151,7 +151,8 @@ pub async fn share_ranking(state: QuizStateService, sse: SseService) {
 }
 
 pub async fn ranking(state: QuizStateService) {
-    let Ranking{max_score,scores} = state.ranking().await;
+    let Ranking{max_score,scores,is_final} = state.ranking().await;
+    println!("{}", if is_final { "Final ranking:" } else { "Intermediate ranking:" });
     let mut table = Table::new("\t{:<}: {:>}/{:<}");
     for (user,score) in scores {
         table.add_row(Row::new()

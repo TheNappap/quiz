@@ -48,7 +48,7 @@ enum QuizCommand {
     },
     /// Print the current ranking.
     Ranking,
-    /// Share the current ranking to all users.
+    /// Share the current ranking to all users. It is shown as the final ranking once all questions are done, otherwise as an intermediate standing.
     Share,
     /// Question summary. Give a question id or use the current question.
     Qsumm{

@@ -151,7 +151,8 @@ impl QuizStateOwner {
             (user.clone(), score as i32 + user_state.bonus_score)
         }).collect();
         scores.sort_by(|(_,a), (_,b)| b.cmp(a));
-        Ranking{max_score,scores}
+        let is_final = matches!(self.state.status, QuizStatus::Done);
+        Ranking{max_score,scores,is_final}
     }
 
     pub fn no_answer_users(&self) -> Vec<String> {

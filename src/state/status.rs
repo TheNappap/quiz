@@ -53,7 +53,10 @@ impl From<Option<usize>> for Score {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ranking {
     pub max_score: usize,
-    pub scores: Vec<(String,i32)>
+    pub scores: Vec<(String,i32)>,
+    /// True once all questions have been played, false for an intermediate standing.
+    #[serde(default)]
+    pub is_final: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
