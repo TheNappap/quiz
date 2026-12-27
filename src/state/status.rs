@@ -10,6 +10,7 @@ pub enum Event {
     },
     Question {
         title: String,
+        display_title: String,
         id: usize,
         total: usize,
         image: Option<String>,

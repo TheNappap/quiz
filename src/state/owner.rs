@@ -215,6 +215,7 @@ impl QuizStateOwner {
             self.question(index).map(|q|{
                 Event::Question {
                     title: q.title().clone(), 
+                    display_title: q.display_title().clone(),
                     id:index, total:question_count,
                     image: q.image().and_then(|p| p.to_str().map(|s| s.to_string())), 
                     question_type: q.type_spec().into(),

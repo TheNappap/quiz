@@ -29,6 +29,9 @@ impl GradeRange {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Question {
     title: String,
+    /// Optional text shown to players instead of the title. The title stays the unique key of the question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display_title: Option<String>,
     image: Option<PathBuf>,
     grade_range: GradeRange,
     type_spec: QuestionType,
@@ -37,6 +40,10 @@ pub struct Question {
 impl Question {
     pub fn title(&self) -> &String {
         &self.title
+    }
+
+    pub fn display_title(&self) -> &String {
+        self.display_title.as_ref().unwrap_or(&self.title)
     }
 
     pub fn image(&self) -> Option<&PathBuf> {
