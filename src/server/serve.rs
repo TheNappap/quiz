@@ -151,6 +151,20 @@ use http_body_util::combinators::BoxBody;
             .into_result()
     }
 
+    /// Last broadcast event without requiring a user, used by the slides. These events are public via /sse anyway.
+    pub async fn public_last_event(sse: SseService) -> QuizResult<Response<Body>> {
+        let last_event_json = match sse.last_event().await {
+            None => "null".to_string(),
+            Some(event) => event.to_string(),
+        };
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", "application/json")
+            .header("Cache-Control", "no-cache")
+            .body(full(last_event_json))
+            .into_result()
+    }
+
     async fn to_string(mut body: Full<Bytes>) -> Option<String> {
         let bytes = body.frame().await.unwrap().unwrap().into_data().unwrap();
         Some(std::str::from_utf8(bytes.as_ref()).ok()?.to_string())

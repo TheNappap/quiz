@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta charset="utf-8">
+	<title>Quiz slides</title>
+	<link rel="icon" href="../favicon.ico">
+	<link rel="stylesheet" type="text/css" href="slides.css">
+	<script type="module" src="slides.js"></script>
+</head>
+
+<body>
+	<header id="header">
+		<div id="quiz_title"></div>
+		<div id="header_right">
+			<span id="q_nr"></span>
+			<span id="connection" class="offline" title="Connection to quiz server"></span>
+		</div>
+	</header>
+	<div id="progress"><div id="progress_bar"></div></div>
+	<main id="slide" class="center">
+		<p class="subtle" id="load_message">Connecting to the quiz server...</p>
+	</main>
+	<script>
+		// Modules don't load from file://, so the slides only work when served by the quiz server
+		if (location.protocol === "file:") {
+			document.getElementById("load_message").textContent =
+				"Open the slides through the quiz server: http://<server ip>/slides/ (not as a file).";
+		}
+	</script>
+	<footer id="footer">
+		<span id="join"></span>
+		<span id="hint">Press F for fullscreen</span>
+	</footer>
+</body>
+</html>
