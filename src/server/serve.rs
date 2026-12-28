@@ -175,6 +175,20 @@ use http_body_util::combinators::BoxBody;
             .into_result()
     }
 
+    /// Previous questions of the current round with the answers of the user, empty if the round has no revisit_questions.
+    pub async fn round_questions(state: QuizStateService, body: Full<Bytes>) -> QuizResult<Response<Body>> {
+        let questions = match to_string(body).await {
+            Some(username) => state.round_questions(&username).await,
+            None => Vec::new(),
+        };
+        Response::builder()
+            .status(StatusCode::OK)
+            .header("Content-Type", "application/json")
+            .header("Cache-Control", "no-cache")
+            .body(full(serde_json::to_string(&questions)?))
+            .into_result()
+    }
+
     /// Last broadcast event without requiring a user, used by the slides. These events are public via /sse anyway.
     pub async fn public_last_event(sse: SseService) -> QuizResult<Response<Body>> {
         let last_event_json = match sse.last_event().await {

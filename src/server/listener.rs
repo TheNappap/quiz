@@ -64,6 +64,7 @@ async fn main_service(
         (Method::POST, "/relogin")        => serve::relogin_answer(state,body.unwrap()).await,
         (Method::POST, "/submit_answer")  => serve::submit_answer(state,body.unwrap()).await,
         (Method::POST, "/last_event")     => serve::last_event(state,sse,body.unwrap()).await,
+        (Method::POST, "/round_questions") => serve::round_questions(state,body.unwrap()).await,
         (Method::GET, "/last_event")      => serve::public_last_event(sse).await,
         (Method::GET, "/sse")             => serve::sse(sse).await,
         (Method::GET, "/title")           => serve::title(state).await,

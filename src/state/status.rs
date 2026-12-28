@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::question::QuestionSendType;
+use super::question::{AnswerType, QuestionSendType};
 
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -44,6 +44,20 @@ pub struct RoundProgress {
     pub title: Option<String>,
     pub question_id: usize,
     pub question_total: usize,
+    /// Players can go back to previous questions of the round to change their answer.
+    #[serde(default)]
+    pub revisit_questions: bool,
+}
+
+/// A question of the current round as shown to a player, together with the answer of that player.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoundQuestion {
+    pub title: String,
+    pub display_title: String,
+    pub images: Vec<String>,
+    pub question_type: QuestionSendType,
+    pub question_id: usize,
+    pub answer: Option<AnswerType>,
 }
 
 impl Event {

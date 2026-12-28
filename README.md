@@ -20,6 +20,7 @@ Features:
   }
   ```
 * Questions can show one or more pictures with `"images": [...]` (multiple pictures are shown in a 2-column grid). The legacy `"image": "..."` is still accepted.
+* A round with `"revisit_questions": true` lets players go back to the previous questions of that round and change their answers, until the round is over. Locking the current question also locks the previous ones. Changed answers are graded again (automatically, or they become ungraded for manual grading).
 * Theoretically unlimited users (but probably not practical at a certain point)
 * Automatic grading for all but open questions.
 * Open questions can list `"accepted_answers": [...]`. A matching answer (ignoring case, accents, punctuation and extra spaces) gets the max grade automatically; other answers still have to be graded manually.

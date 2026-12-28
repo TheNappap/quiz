@@ -12,6 +12,9 @@ pub struct Round {
     title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     description: Option<String>,
+    /// Players can go back to the previous questions of this round and change their answers, until the round is over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    revisit_questions: bool,
     questions: Vec<Question>,
 }
 
@@ -22,6 +25,10 @@ impl Round {
 
     pub fn description(&self) -> Option<&String> {
         self.description.as_ref()
+    }
+
+    pub fn revisit_questions(&self) -> bool {
+        self.revisit_questions
     }
 
     pub fn questions(&self) -> &Vec<Question> {

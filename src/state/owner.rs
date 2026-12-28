@@ -2,10 +2,14 @@ use std::{collections::HashMap, path::PathBuf};
 
 use crate::error::{Error, QuizResult};
 
-use super::{service::QuizStateJob, status::RoundProgress, Answer, AnswerType, Config, Event, Question, QuestionType, QuizStatus, Ranking, Score};
+use super::{service::QuizStateJob, status::RoundProgress, Answer, AnswerType, Config, Event, Question, QuestionType, QuizStatus, Ranking, RoundQuestion, Score};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::Receiver;
+
+fn image_urls(question: &Question) -> Vec<String> {
+    question.images().iter().filter_map(|p| p.to_str().map(|s| s.to_string())).collect()
+}
 
 pub(super) fn create_quiz_state(root: PathBuf, config: Config, job_receiver: Receiver<QuizStateJob>) {            
     tokio::task::spawn(async move {
@@ -73,6 +77,7 @@ impl QuizStateOwner {
                     QuizStateJob::LockQuestion                                                          => self.lock_question(),
                     QuizStateJob::Redo(index, sender)                     => sender.send(self.redo(index)).unwrap(),
                     QuizStateJob::SubmitAnswer(answer, sender)  => sender.send(self.submit_answer(answer)).unwrap(),
+                    QuizStateJob::RoundQuestions(username, sender) => sender.send(self.round_questions(&username)).unwrap(),
                     QuizStateJob::Bonus(username, bonus, sender)=> sender.send(self.add_bonus(username, bonus)).unwrap(),
                     QuizStateJob::Backup(path, sender)              => sender.send(self.backup(&path)).unwrap(),
                     QuizStateJob::ImportBackup(path, sender) => sender.send(self.import_backup(&path)).unwrap(),
@@ -224,7 +229,7 @@ impl QuizStateOwner {
                     title: q.title().clone(), 
                     display_title: q.display_title().clone(),
                     id:index, total:question_count,
-                    images: q.images().iter().filter_map(|p| p.to_str().map(|s| s.to_string())).collect(),
+                    images: image_urls(&q),
                     question_type: q.type_spec().into(),
                     round: RoundProgress {
                         id: round_id,
@@ -232,6 +237,7 @@ impl QuizStateOwner {
                         title: round.title().cloned(),
                         question_id: index - config.first_question_of_round(round_id),
                         question_total: round.questions().len(),
+                        revisit_questions: round.revisit_questions(),
                     },
                 }
             })
@@ -290,18 +296,6 @@ impl QuizStateOwner {
         event
     }
 
-    fn answer_string(&self, answer: &Answer) -> String {
-        match self.state.config
-            .question(answer.question())
-            .map(|(_,q)| {
-                q.get_answer_string(answer.answer())
-            })
-        {
-            Some(s) => s,
-            None => "".into()
-        }
-    }
-
     pub fn start(&mut self) -> Option<Event> {
         match &self.state.status {
             QuizStatus::Lobby => self.advance_to(0),
@@ -356,23 +350,60 @@ impl QuizStateOwner {
     }
 
     pub fn submit_answer(&mut self, answer: Answer) -> Result<String,String> {
-        let question_title = answer.question().clone();
-        if let (Some(user_state),Some((index,question))) =
-            (self.state.users.get_mut(answer.user()), self.state.config.question(&question_title)) 
-        {
-            match self.state.status {
-                QuizStatus::Question{id,locked} if id == index => {
-                    if locked {
-                        return Err("Could not submit answer: question is locked.".into());
-                    }
-                    let answer_type = answer.answer().clone();
-                    let score = question.calculate_score(&answer_type).into();
-                    user_state.answers.insert( question_title, (answer_type, score) );
-                    Ok(self.answer_string(&answer))
-                },
-                _ => Err("Could not submit answer: no question open.".into())
+        let Some((index, question)) = self.state.config.question(answer.question()) else {
+            return Err("Could not submit answer: server error.".into());
+        };
+        if !self.state.users.contains_key(answer.user()) {
+            return Err("Could not submit answer: server error.".into());
+        }
+        self.can_answer(index)?;
+        let answer_type = answer.answer().clone();
+        let score = question.calculate_score(&answer_type).into();
+        let answer_string = question.get_answer_string(&answer_type);
+        if let Some(user_state) = self.state.users.get_mut(answer.user()) {
+            user_state.answers.insert(answer.question().clone(), (answer_type, score));
+        }
+        Ok(answer_string)
+    }
+
+    /// The current question can be answered, and in a round with revisit_questions also the previous questions of that round.
+    fn can_answer(&self, index: usize) -> Result<(), String> {
+        match self.state.status {
+            QuizStatus::Question{locked:true,..} => Err("Could not submit answer: question is locked.".into()),
+            QuizStatus::Question{id,..} if id == index => Ok(()),
+            _ => match self.revisitable_questions() {
+                Some(questions) if questions.contains(&index) => Ok(()),
+                _ => Err("Could not submit answer: no question open.".into()),
             }
-        } else { Err("Could not submit answer: server error.".into()) }
+        }
+    }
+
+    /// Ids of the questions played so far in the current round, if the round has revisit_questions.
+    fn revisitable_questions(&self) -> Option<std::ops::RangeInclusive<usize>> {
+        let QuizStatus::Question{id,..} = self.state.status else { return None };
+        let config = &self.state.config;
+        let round = config.round_of_question(id)?;
+        config.round(round)?.revisit_questions()
+            .then(|| config.first_question_of_round(round)..=id)
+    }
+
+    /// Questions played so far in the current round with the answers of the user, if the round has revisit_questions.
+    pub fn round_questions(&self, username: &str) -> Vec<RoundQuestion> {
+        let (Some(user_state), Some(questions)) = (self.state.users.get(username), self.revisitable_questions()) else {
+            return Vec::new();
+        };
+        let first = *questions.start();
+        questions.filter_map(|index| {
+            let q = self.state.config.question_at(index)?;
+            Some(RoundQuestion {
+                title: q.title().clone(),
+                display_title: q.display_title().clone(),
+                images: image_urls(q),
+                question_type: q.type_spec().into(),
+                question_id: index - first,
+                answer: user_state.answers.get(q.title()).map(|(answer,_)| answer.clone()),
+            })
+        }).collect()
     }
     
     pub fn add_bonus(&mut self, username: String, bonus: i32) -> QuizResult<()> {
@@ -410,7 +441,9 @@ mod tests {
     use super::*;
 
     fn owner(config: &str) -> QuizStateOwner {
-        let root = std::env::temp_dir().join(format!("quiz_owner_test_{}", std::process::id()));
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("quiz_owner_test_{}_{}", std::process::id(), n));
         std::fs::create_dir_all(&root).unwrap();
         QuizStateOwner {
             root,
@@ -459,6 +492,44 @@ mod tests {
         // The last round ends with the quiz itself
         assert_eq!(step(owner.next()), "finished");
         assert!(owner.next().is_none());
+        let _ = std::fs::remove_dir_all(owner.root());
+    }
+
+    fn answer(question: &str, text: &str) -> Answer {
+        serde_json::from_str(&format!(r#"{{"user":"u","question":"{}","answer":{{"Open":"{}"}}}}"#, question, text)).unwrap()
+    }
+
+    #[test]
+    fn answers_of_previous_questions_can_change_when_revisiting() {
+        let mut owner = owner(&format!(r#"{{"title":"quiz","rounds":[
+            {{"title":"A","revisit_questions":true,"questions":[{},{}]}},
+            {{"title":"B","questions":[{},{}]}}
+        ]}}"#, q("a"), q("b"), q("c"), q("d")));
+        owner.add_user("u".into()).unwrap();
+        owner.start();
+        owner.next();
+        assert!(owner.submit_answer(answer("a", "first")).is_ok());
+        owner.next();
+        assert!(owner.submit_answer(answer("a", "changed")).is_ok());
+        assert!(owner.submit_answer(answer("c", "future")).is_err());
+        let questions = owner.round_questions("u");
+        assert_eq!(questions.iter().map(|q| q.question_id).collect::<Vec<_>>(), vec![0, 1]);
+        assert!(matches!(&questions[0].answer, Some(AnswerType::Open(a)) if a == "changed"));
+        assert!(questions[1].answer.is_none());
+        assert!(owner.round_questions("unknown").is_empty());
+        owner.lock_question();
+        assert!(owner.submit_answer(answer("a", "locked")).is_err());
+
+        // Once the round is over, its answers can no longer change
+        assert_eq!(step(owner.next()), "end of round 0 A");
+        assert!(owner.submit_answer(answer("a", "too late")).is_err());
+        owner.next();
+        owner.next();
+        owner.next();
+        assert!(matches!(owner.status(), QuizStatus::Question{id:3,..}));
+        assert!(owner.submit_answer(answer("a", "too late")).is_err());
+        assert!(owner.submit_answer(answer("c", "no revisiting")).is_err());
+        assert!(owner.round_questions("u").is_empty());
         let _ = std::fs::remove_dir_all(owner.root());
     }
 }

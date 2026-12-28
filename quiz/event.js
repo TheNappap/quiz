@@ -2,6 +2,10 @@
 import { onError,onInfo } from "./utils.js"
 
 var eventSource;
+// Question that is currently played, and for rounds with revisit_questions the questions played so far in that round.
+var currentQuestion = null;
+var roundQuestions = [];
+var shownQuestionTitle = null;
 
 export function createEventSource() {
 	eventSource = new EventSource('/sse');
@@ -43,6 +47,9 @@ function onEventMessage(ev) {
 	onInfo("");
 
 	document.getElementById("image").innerHTML = "";
+	currentQuestion = null;
+	roundQuestions = [];
+	renderQuestionNav();
 
 	var data = JSON.parse(ev.data);
 	console.log("Received event: " + JSON.stringify(data));
@@ -107,12 +114,25 @@ function onRoundEnd(round) {
 }
 
 function onQuestion(question) {
+	currentQuestion = question;
+	showQuestion(question, null);
+	if (question.round && question.round.revisit_questions) {
+		loadRoundQuestions(question);
+	}
+}
+
+function showQuestion(question, answer) {
+	shownQuestionTitle = question.title;
+	onError("");
+	onInfo(answer ? "Already answered, you can still change your answer." : "");
+	document.getElementById("image").innerHTML = "";
 	document.getElementById("main_frame").innerHTML = "";
 	document.getElementById("sub_title").innerHTML = question.display_title || question.title;
 	var round = question.round;
 	document.getElementById("q_nr").innerHTML = round && round.title
 		? "Round " + (round.id+1) + " - " + (round.question_id+1) + "/" + round.question_total
 		: (question.id+1) + "/" + question.total;
+	renderQuestionNav();
 	var images = question.images || [];
 	var imageDiv = document.getElementById("image");
 	imageDiv.classList.toggle("grid", images.length > 1);
@@ -122,11 +142,11 @@ function onQuestion(question) {
 		imageDiv.appendChild(img);
 	}
 	if (question.question_type.MultiChoice) {
-		onMultiChoice(question.title, question.question_type.MultiChoice);
+		onMultiChoice(question.title, question.question_type.MultiChoice, answer);
 	} else if (question.question_type.MultiOption) {
-		onMultiOption(question.title, question.question_type.MultiOption);
+		onMultiOption(question.title, question.question_type.MultiOption, answer);
 	} else if (question.question_type == "Open") {
-		onOpen(question.title);
+		onOpen(question.title, answer);
 	} else {
 		console.log("Unknown question: ");
 		console.log(question);
@@ -135,13 +155,69 @@ function onQuestion(question) {
 	}
 }
 
-function onMultiChoice(title, multichoice) {
+function loadRoundQuestions(question) {
+	var username = window.localStorage.getItem('Quiz_username');
+	if (username == null) {
+		return
+	}
+	var xmlHttp = new XMLHttpRequest();
+	xmlHttp.onreadystatechange = function() {
+		if (xmlHttp.readyState == 4 && xmlHttp.status == 200 && currentQuestion === question) {
+			roundQuestions = JSON.parse(xmlHttp.responseText);
+			var current = roundQuestions.find(function(q) { return q.title == question.title; });
+			// After a reload, show the answer that was already given to the current question.
+			if (current && current.answer && shownQuestionTitle == question.title) {
+				showQuestion(question, current.answer);
+			} else {
+				renderQuestionNav();
+			}
+		}
+	}
+	xmlHttp.open("POST", "/round_questions");
+	xmlHttp.send(username);
+}
+
+// Previous questions only come with the fields that differ from the current question.
+function toQuestion(q) {
+	var round = currentQuestion.round;
+	return {
+		title: q.title,
+		display_title: q.display_title,
+		images: q.images,
+		question_type: q.question_type,
+		id: currentQuestion.id - round.question_id + q.question_id,
+		total: currentQuestion.total,
+		round: Object.assign({}, round, { question_id: q.question_id }),
+	};
+}
+
+function renderQuestionNav() {
+	var nav = document.getElementById("question_nav");
+	nav.innerHTML = "";
+	if (roundQuestions.length < 2) {
+		return;
+	}
+	nav.append("Go back to question: ");
+	for (const q of roundQuestions) {
+		var button = document.createElement("button");
+		button.textContent = (q.question_id + 1) + (q.answer ? " ✔" : "");
+		button.disabled = q.title == shownQuestionTitle;
+		button.onclick = function() { showQuestion(toQuestion(q), q.answer); };
+		nav.append(button, " ");
+	}
+}
+
+function onMultiChoice(title, multichoice, answer) {
 	for (const [index,option] of multichoice.entries()) {
 		var input = document.createElement("input");
 		input.type = "radio";
 		input.id = option;
 		input.name = "question";
 		input.value = index;
+		// An attribute, because the innerHTML below recreates the inputs
+		if (answer && answer.MultiChoice === index) {
+			input.setAttribute("checked", "");
+		}
 		document.getElementById("main_frame").appendChild(input);
 		document.getElementById("main_frame").innerHTML += " " + option + "</br>" + "</br>";
 	}
@@ -158,13 +234,16 @@ function onMultiChoice(title, multichoice) {
 	document.getElementById("main_frame").appendChild(submit);
 }
 
-function onMultiOption(title, multioption) {
+function onMultiOption(title, multioption, answer) {
 	for (const [index,option] of multioption.entries()) {
 		var input = document.createElement("input");
 		input.type = "checkbox";
 		input.id = option;
 		input.name = "question";
 		input.value = index;
+		if (answer && (answer.MultiOption || []).includes(index)) {
+			input.setAttribute("checked", "");
+		}
 		document.getElementById("main_frame").appendChild(input);
 		document.getElementById("main_frame").innerHTML += " " + option + "</br>" + "</br>";
 	}
@@ -184,10 +263,11 @@ function onMultiOption(title, multioption) {
 	document.getElementById("main_frame").appendChild(submit);
 }
 
-function onOpen(title) {
+function onOpen(title, answer) {
 	var textareaObj = document.createElement("textarea");
 	textareaObj.id = title;
 	textareaObj.placeholder = "Answer";
+	textareaObj.textContent = answer && answer.Open ? answer.Open : "";
 	document.getElementById("main_frame").appendChild(textareaObj);
 	document.getElementById("main_frame").innerHTML += "</br>"
 	var submit = document.createElement("button");
@@ -213,6 +293,11 @@ function submitAnswer(title, answer) {
         if (xmlHttp.readyState == 4) {
 			if (xmlHttp.status == 202) {
 				onInfo("Submitted answer: " + xmlHttp.responseText);
+				var submitted = roundQuestions.find(function(q) { return q.title == title; });
+				if (submitted) {
+					submitted.answer = answer;
+					renderQuestionNav();
+				}
 			} else {
 				onError(xmlHttp.responseText);
 			}

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::collections::HashMap;
 use crate::error::QuizResult;
 
-use super::{Answer, Event, Question, QuestionType, QuizStatus, Ranking, Score};
+use super::{Answer, Event, Question, QuestionType, QuizStatus, Ranking, RoundQuestion, Score};
 
 pub enum QuizStateJob {
     RootPath(Return<PathBuf>),
@@ -30,6 +30,7 @@ pub enum QuizStateJob {
     LockQuestion,
     Redo(usize, Return<Option<Event>>),
     SubmitAnswer(Answer, Return<Result<String,String>>),
+    RoundQuestions(String, Return<Vec<RoundQuestion>>),
     Bonus(String, i32, Return<QuizResult<()>>),
     Backup(PathBuf, Return<QuizResult<()>>),
     ImportBackup(PathBuf, Return<QuizResult<Option<Event>>>),
@@ -168,6 +169,13 @@ impl QuizStateService {
     pub async fn submit_answer(&self, answer: &Answer) -> Result<String,String> {
         let (send, recv) = oneshot::channel();
         self.job_channel.send(QuizStateJob::SubmitAnswer(answer.clone(), send)).await.expect("Send failed");
+        recv.await.expect("Receive failed")
+    }
+
+    /// Questions played so far in the current round with the answers of the user, if the round has revisit_questions.
+    pub async fn round_questions(&self, username: &String) -> Vec<RoundQuestion> {
+        let (send, recv) = oneshot::channel();
+        self.job_channel.send(QuizStateJob::RoundQuestions(username.clone(), send)).await.expect("Send failed");
         recv.await.expect("Receive failed")
     }
     
