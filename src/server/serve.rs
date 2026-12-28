@@ -2,6 +2,7 @@ use http_body_util::combinators::BoxBody;
     use http_body_util::{BodyExt, Full, StreamBody};
     use hyper::body::Bytes;
     use hyper::{Response,Request,StatusCode};
+    use hyper_staticfile::{ResolveResult, Resolver, ResponseBuilder};
     use tokio::sync::mpsc::channel;
     use tokio_stream::wrappers::ReceiverStream;
     use crate::error::{Error, IntoQuizResult, QuizResult};
@@ -25,12 +26,35 @@ use http_body_util::combinators::BoxBody;
             .into_result()
     }
 
+    const PUBLIC_EXTENSIONS: &[&str] = &[
+        "html", "htm", "js", "css", "ico",
+        "png", "jpg", "jpeg", "gif", "webp", "svg",
+        "mp4", "webm", "mp3", "ogg", "wav",
+    ];
+
+    /// Resolves the request like `hyper_staticfile::Static` does, but treats files that are not of a public type as not found.
+    async fn resolve_public_file<B>(root: &std::path::Path, request: &Request<B>) -> std::io::Result<ResolveResult> {
+        Ok(match Resolver::new(root).resolve_request(request).await? {
+            ResolveResult::Found(file) if !is_public_type(&file.path) => {
+                quiz_print!("Refused to serve file: {}", request.uri().path());
+                ResolveResult::NotFound
+            },
+            result => result,
+        })
+    }
+
+    fn is_public_type(path: &std::path::Path) -> bool {
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .map_or(false, |ext| PUBLIC_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+    }
+
     pub async fn file(state: QuizStateService, path: String) -> QuizResult<Response<Body>> {
         let root = state.root().await;
         let request = Request::get(path).body(())?;
-        match hyper_staticfile::Static::new(root).serve(request).await {
-            Ok(response) => {
-                let (parts, body) = response.into_parts();
+        match resolve_public_file(&root, &request).await {
+            Ok(result) => {
+                let (parts, body) = ResponseBuilder::new().request(&request).build(result)?.into_parts();
                 let boxed_body = body
                     .map_err(|e|e.into())
                     .boxed();
@@ -169,3 +193,24 @@ use http_body_util::combinators::BoxBody;
         let bytes = body.frame().await.unwrap().unwrap().into_data().unwrap();
         Some(std::str::from_utf8(bytes.as_ref()).ok()?.to_string())
     }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn resolve(path: &str) -> ResolveResult {
+        let request = Request::get(path).body(()).unwrap();
+        resolve_public_file(std::path::Path::new("quiz"), &request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_frontend_files_are_public() {
+        for path in ["/", "/slides/", "/index.html", "/event.js", "/style.css", "/favicon.ico", "/bunny.gif"] {
+            assert!(matches!(resolve(path).await, ResolveResult::Found(_)), "{} should be served", path);
+        }
+        assert!(matches!(resolve("/slides").await, ResolveResult::IsDirectory{..}));
+        for path in ["/quiz.config", "/quiz%2Econfig", "/slides/../quiz.config", "/quiz.config/"] {
+            assert!(matches!(resolve(path).await, ResolveResult::NotFound), "{} should not be served", path);
+        }
+    }
+}
