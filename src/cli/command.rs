@@ -212,9 +212,13 @@ pub async fn qsumm(state: QuizStateService, id: Option<usize>, do_grade: bool) {
     if let (Some(question),Some((answers,score_range))) = (question, answers) {
         let title = question.title();
         let type_ = question.type_spec();
-        let table_head = Table::new("\t{:<}\t{:^} {:>}")
+        let mut table_head = Table::new("\t{:<}\t{:^} {:>}")
             .with_heading(format!("question: {}", title))
-            .with_heading(format!("type: {}", type_))
+            .with_heading(format!("type: {}", type_));
+        if !question.accepted_answers().is_empty() {
+            table_head.add_heading(format!("accepted answers: {}", question.accepted_answers().join(", ")));
+        }
+        let table_head = table_head
             .with_row(Row::new().with_cell("")
                 .with_cell("Answer")
                 .with_cell("Grade"));

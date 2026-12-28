@@ -22,6 +22,10 @@ Features:
 * Questions can show one or more pictures with `"images": [...]` (multiple pictures are shown in a 2-column grid). The legacy `"image": "..."` is still accepted.
 * Theoretically unlimited users (but probably not practical at a certain point)
 * Automatic grading for all but open questions.
+* Open questions can list `"accepted_answers": [...]`. A matching answer (ignoring case, accents, punctuation and extra spaces) gets the max grade automatically; other answers still have to be graded manually.
+  ```json
+  { "title": "Who released the album Brat?", "grade_range": { "min": 0, "max": 1 }, "type_spec": "Open", "accepted_answers": ["Charli XCX"] }
+  ```
 * Manual grading of questions.
 * Locking questions to prevent accepting new answers.
 * Redoing a question

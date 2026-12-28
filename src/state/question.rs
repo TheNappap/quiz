@@ -51,6 +51,32 @@ pub struct Question {
     images: Vec<PathBuf>,
     grade_range: GradeRange,
     type_spec: QuestionType,
+    /// Answers to an open question that are graded with the max score automatically.
+    /// Other answers still have to be graded manually.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    accepted_answers: Vec<String>,
+}
+
+/// Makes the comparison of open answers insensitive to case, accents, punctuation and whitespace.
+fn normalize_answer(answer: &str) -> String {
+    answer.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à'|'á'|'â'|'ã'|'ä'|'å' => 'a',
+            'è'|'é'|'ê'|'ë' => 'e',
+            'ì'|'í'|'î'|'ï' => 'i',
+            'ò'|'ó'|'ô'|'õ'|'ö' => 'o',
+            'ù'|'ú'|'û'|'ü' => 'u',
+            'ý'|'ÿ' => 'y',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl Question {
@@ -73,6 +99,10 @@ impl Question {
     pub fn type_spec(&self) -> &QuestionType {
         &self.type_spec
     }
+
+    pub fn accepted_answers(&self) -> &Vec<String> {
+        &self.accepted_answers
+    }
 }
 
 impl Question {
@@ -86,7 +116,12 @@ impl Question {
                 => if answer == correct_answer { Some(self.max_score()) } else { Some(0) },
             (QuestionType::MultiOption{answers:correct_answers,..},AnswerType::MultiOption(answers))
                 => if answers == correct_answers { Some(self.max_score()) } else { Some(0) },
-            (QuestionType::Open,AnswerType::Open(_)) => None,
+            (QuestionType::Open,AnswerType::Open(answer)) => {
+                let answer = normalize_answer(answer);
+                self.accepted_answers.iter()
+                    .any(|accepted| normalize_answer(accepted) == answer)
+                    .then(|| self.max_score())
+            },
             _ => None
         }
     }
@@ -188,5 +223,18 @@ mod tests {
         assert!(parse(r#""image":null,"#).is_empty());
         assert_eq!(parse(r#""image":"a.png","#), vec![PathBuf::from("a.png")]);
         assert_eq!(parse(r#""images":["a.png","b.png"],"#), vec![PathBuf::from("a.png"), PathBuf::from("b.png")]);
+    }
+
+    #[test]
+    fn accepted_answers_grade_open_questions() {
+        let json = r#"{"title":"q","grade_range":{"min":0,"max":2},"type_spec":"Open","accepted_answers":["Juan Perón","Peron"]}"#;
+        let question: Question = serde_json::from_str(json).unwrap();
+        let score = |a: &str| question.calculate_score(&AnswerType::Open(a.into()));
+        assert_eq!(score("juan peron"), Some(2));
+        assert_eq!(score("  PERÓN! "), Some(2));
+        assert_eq!(score("Evita"), None);
+
+        let without: Question = serde_json::from_str(r#"{"title":"q","grade_range":{"min":0,"max":2},"type_spec":"Open"}"#).unwrap();
+        assert_eq!(without.calculate_score(&AnswerType::Open("Peron".into())), None);
     }
 }
