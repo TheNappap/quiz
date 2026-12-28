@@ -6,6 +6,7 @@ use crate::error::{Error, QuizResult};
 use super::Question;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Round {
     /// Rounds without a title don't get an intro slide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,7 +41,9 @@ impl Round {
     }
 }
 
+/// Unknown fields are rejected in the whole config, so typos in settings don't go unnoticed.
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     title: String,
     rounds: Vec<Round>,
@@ -168,5 +171,13 @@ mod tests {
         assert!(Config::parse(r#"{"title":"quiz","rounds":[{"title":"r","questions":[]}]}"#).is_err());
         assert!(Config::parse(r#"{"title":"quiz"}"#).is_err());
         assert!(Config::parse(&format!(r#"{{"title":"quiz","questions":[{}]}}"#, q("a"))).is_err());
+
+        // Typos in settings are reported instead of ignored
+        let round = |settings: &str, question: &str| format!(r#"{{"title":"quiz","rounds":[{{{}"questions":[{}]}}]}}"#, settings, question);
+        assert!(Config::parse(&round("", &q("a"))).is_ok());
+        assert!(Config::parse(&round(r#""revisit_question":true,"#, &q("a"))).is_err());
+        assert!(Config::parse(&round("", r#"{"title":"a","grade_range":{"min":0,"max":1},"type_spec":"Open","accepted_answer":["x"]}"#)).is_err());
+        assert!(Config::parse(&round("", r#"{"title":"a","grade_range":{"min":0,"max":1},"type_spec":{"MultiChoice":{"options":["x"],"answers":0}}}"#)).is_err());
+        assert!(Config::parse(&format!(r#"{{"title":"quiz","titel":"x","rounds":[{{"questions":[{}]}}]}}"#, q("a"))).is_err());
     }
 }

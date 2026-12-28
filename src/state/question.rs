@@ -29,6 +29,7 @@ fn deserialize_images<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Resu
 }
 
 #[derive(Copy, Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GradeRange {
     min: usize,
     max: usize,
@@ -41,6 +42,7 @@ impl GradeRange {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Question {
     title: String,
     /// Optional text shown to players instead of the title. The title stays the unique key of the question.
@@ -140,6 +142,7 @@ impl Question {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum QuestionType {
     MultiChoice {
         options: Vec<String>,
