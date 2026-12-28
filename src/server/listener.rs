@@ -68,7 +68,7 @@ async fn main_service(
         (Method::GET, "/last_event")      => serve::public_last_event(sse).await,
         (Method::GET, "/sse")             => serve::sse(sse).await,
         (Method::GET, "/title")           => serve::title(state).await,
-        (Method::GET, file)         => serve::file(state,file.to_string()).await,
+        (Method::GET, file)         => serve::file(state,file.to_string(),parts.headers.clone()).await,
         (_,loc) => {
             quiz_print!("Unknown request: {}", loc);
             serve::not_found()

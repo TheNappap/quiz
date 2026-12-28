@@ -49,12 +49,15 @@ use http_body_util::combinators::BoxBody;
             .map_or(false, |ext| PUBLIC_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
     }
 
-    pub async fn file(state: QuizStateService, path: String) -> QuizResult<Response<Body>> {
+    pub async fn file(state: QuizStateService, path: String, headers: http::HeaderMap) -> QuizResult<Response<Body>> {
         let root = state.root().await;
-        let request = Request::get(path).body(())?;
+        let mut request = Request::get(path).body(())?;
+        // Keeps conditional headers, so unchanged files are answered with 304 Not Modified.
+        *request.headers_mut() = headers;
         match resolve_public_file(&root, &request).await {
             Ok(result) => {
-                let (parts, body) = ResponseBuilder::new().request(&request).build(result)?.into_parts();
+                // Browsers (especially on phones) otherwise keep using an outdated frontend without asking the server.
+                let (parts, body) = ResponseBuilder::new().request(&request).cache_headers(Some(0)).build(result)?.into_parts();
                 let boxed_body = body
                     .map_err(|e|e.into())
                     .boxed();
