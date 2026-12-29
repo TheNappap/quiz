@@ -94,6 +94,8 @@ function handleEvent(data) {
 		onRoundEnd(data.RoundEnd);
 	} else if (data.Ranking) {
 		onRanking(data.Ranking);
+	} else if (data.RoundAnswers) {
+		onRoundAnswers(data.RoundAnswers);
 	} else if (data === "Finished") {
 		onFinished();
 	} else if (data === "Closed") {
@@ -272,6 +274,26 @@ function onRanking(ranking) {
 
 	if (!scores.length) children.push(el("p", "subtle", "No players"));
 	setSlide("ranking" + (ranking.is_final ? " final" : ""), ...children);
+}
+
+function onRoundAnswers(round) {
+	setHeader("Round " + (round.id + 1) + " / " + round.total);
+	setFooterJoin(false);
+	const answers = round.answers || [];
+	const list = el("div", "answers_list" + (answers.length > 8 ? " columns" : ""));
+	answers.forEach((answer, row) => {
+		const r = el("div", "answer_row");
+		r.style.animationDelay = (row * 0.08) + "s";
+		const text = el("div", "answer_text" + (answer.answer ? "" : " missing"), answer.answer || "No fixed answer");
+		const q = el("div", "answer_question");
+		q.append(el("span", "answer_nr", (row + 1) + "."), el("span", "", answer.display_title));
+		r.append(q, text);
+		list.append(r);
+	});
+	setSlide("round_answers",
+		el("div", "question_label", round.title ? "Round " + (round.id + 1) + " · " + round.title : "Round " + (round.id + 1)),
+		el("h1", "ranking_title", "Answers"),
+		list);
 }
 
 function onFinished() {

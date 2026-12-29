@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 use crate::error::{Error, QuizResult};
 
-use super::{service::QuizStateJob, status::RoundProgress, Answer, AnswerType, Config, Event, Question, QuestionType, QuizStatus, Ranking, RoundQuestion, Score};
+use super::{service::QuizStateJob, status::RoundProgress, Answer, AnswerType, Config, Event, Question, QuestionAnswer, QuestionType, QuizStatus, Ranking, RoundQuestion, Score};
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::Receiver;
@@ -68,6 +68,7 @@ impl QuizStateOwner {
                     QuizStateJob::Questions(sender)                => sender.send(self.questions()).unwrap(),
                     QuizStateJob::Question(index, sender)              => sender.send(self.question(index)).unwrap(),
                     QuizStateJob::Ranking(sender)                                      => sender.send(self.ranking()).unwrap(),
+                    QuizStateJob::RoundAnswers(round, sender)    => sender.send(self.round_answers(round)).unwrap(),
                     QuizStateJob::UsersNoAnswer(sender)                            => sender.send(self.no_answer_users()).unwrap(),
                     QuizStateJob::UngradedAnswers(sender)                           => sender.send(self.ungraded_answers()).unwrap(),
                     QuizStateJob::Answers(index, sender)    => sender.send(self.answers(index)).unwrap(),
@@ -177,14 +178,51 @@ impl QuizStateOwner {
         else { Vec::new() }
     }
 
-    pub fn ungraded_answers(&self) -> Vec<usize> {
-        let played = match self.status() {
+    /// Number of questions that have been shown so far.
+    fn played_questions(&self) -> usize {
+        match self.status() {
             QuizStatus::Lobby => 0,
             QuizStatus::RoundStart{id} => self.state.config.first_question_of_round(*id),
             QuizStatus::RoundEnd{id} => self.state.config.first_question_of_round(*id + 1),
             QuizStatus::Question{id,..} => *id + 1,
             QuizStatus::Done => self.state.config.question_count()
+        }
+    }
+
+    /// The correct answers of the given round, or of the last round of which all questions have been shown.
+    /// Only rounds of which all questions have been shown can be shared, the current question gets locked.
+    pub fn round_answers(&mut self, round: Option<usize>) -> Result<Event, String> {
+        let config = &self.state.config;
+        let played = self.played_questions();
+        let is_played = |r: usize| config.first_question_of_round(r + 1) <= played;
+        let round_id = match round {
+            Some(r) if r >= config.round_count() => return Err(format!("Round {} does not exist.", r + 1)),
+            Some(r) if !is_played(r) => return Err(format!("Not all questions of round {} have been shown yet.", r + 1)),
+            Some(r) => r,
+            None => (0..config.round_count()).rev().find(|&r| is_played(r))
+                .ok_or_else(|| "No round has been completed yet.".to_string())?,
         };
+        let round = config.round(round_id).ok_or("Round does not exist.")?;
+        let first = config.first_question_of_round(round_id);
+        let event = Event::RoundAnswers {
+            id: round_id,
+            total: config.round_count(),
+            title: round.title().cloned(),
+            answers: round.questions().iter().enumerate().map(|(i,q)| QuestionAnswer {
+                display_title: q.display_title().clone(),
+                question_id: first + i,
+                answer: q.expected_answer(),
+            }).collect(),
+        };
+        // Players should not be able to change their answer once the answers are shown
+        if self.status().question().and_then(|q| self.state.config.round_of_question(q)) == Some(round_id) {
+            self.lock_question();
+        }
+        Ok(event)
+    }
+
+    pub fn ungraded_answers(&self) -> Vec<usize> {
+        let played = self.played_questions();
         self.state.config.questions().take(played)
                 .enumerate()
                 .filter(|(_,q)|{
@@ -492,6 +530,45 @@ mod tests {
         // The last round ends with the quiz itself
         assert_eq!(step(owner.next()), "finished");
         assert!(owner.next().is_none());
+        let _ = std::fs::remove_dir_all(owner.root());
+    }
+
+    fn answers(event: Result<Event, String>) -> (usize, Vec<Option<String>>) {
+        match event.unwrap() {
+            Event::RoundAnswers{id, answers, ..} => (id, answers.into_iter().map(|a| a.answer).collect()),
+            e => panic!("unexpected event {:?}", e),
+        }
+    }
+
+    #[test]
+    fn answers_of_played_rounds_can_be_shared() {
+        let open = r#"{"title":"o","grade_range":{"min":0,"max":1},"type_spec":"Open","accepted_answers":["Yes","Ja"]}"#;
+        let choice = r#"{"title":"c","grade_range":{"min":0,"max":1},"type_spec":{"MultiChoice":{"options":["x","y"],"answer":1}}}"#;
+        let options = r#"{"title":"m","grade_range":{"min":0,"max":1},"type_spec":{"MultiOption":{"options":["x","y","z"],"answers":[0,2]}}}"#;
+        let mut owner = owner(&format!(r#"{{"title":"quiz","rounds":[
+            {{"title":"A","questions":[{},{},{},{}]}},
+            {{"questions":[{},{}]}}
+        ]}}"#, open, choice, options, q("a"), q("b"), q("c")));
+        assert!(owner.round_answers(None).is_err());
+        owner.start();
+        owner.next();
+        assert!(owner.round_answers(None).is_err());
+        assert!(owner.round_answers(Some(0)).is_err());
+        owner.next(); owner.next(); owner.next(); owner.next();
+        assert!(matches!(owner.status(), QuizStatus::RoundEnd{id:0}));
+        let expected = vec![Some("Yes".into()), Some("y".into()), Some("x, z".into()), None];
+        assert_eq!(answers(owner.round_answers(None)), (0, expected.clone()));
+        assert!(owner.round_answers(Some(2)).is_err());
+
+        // Sharing a previous round keeps the current question open, sharing during the last question of a round locks it
+        owner.next();
+        assert_eq!(answers(owner.round_answers(None)).0, 0);
+        assert!(matches!(owner.status(), QuizStatus::Question{id:4,locked:false}));
+        owner.next();
+        assert_eq!(answers(owner.round_answers(None)), (1, vec![None, None]));
+        assert!(matches!(owner.status(), QuizStatus::Question{id:5,locked:true}));
+        assert_eq!(answers(owner.round_answers(Some(0))), (0, expected));
+        assert_eq!(step(owner.next()), "finished");
         let _ = std::fs::remove_dir_all(owner.root());
     }
 

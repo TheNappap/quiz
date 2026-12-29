@@ -21,6 +21,7 @@ pub enum QuizStateJob {
     Questions(Return<Vec<(Option<String>, Vec<(String, QuestionType)>)>>),
     Question(usize, Return<Option<Question>>),
     Ranking(Return<Ranking>),
+    RoundAnswers(Option<usize>, Return<Result<Event,String>>),
     UsersNoAnswer(Return<Vec<String>>),
     UngradedAnswers(Return<Vec<usize>>),
     Answers(usize, Return<Option<(HashMap<String,(String,Score)>,std::ops::RangeInclusive<usize>)>>),
@@ -116,6 +117,13 @@ impl QuizStateService {
     pub async fn ranking(&self) -> Ranking {
         let (send, recv) = oneshot::channel();
         self.job_channel.send(QuizStateJob::Ranking(send)).await.expect("Send failed");
+        recv.await.expect("Receive failed")
+    }
+
+    /// The correct answers of the given round, or of the last completed round if none given.
+    pub async fn round_answers(&self, round: Option<usize>) -> Result<Event,String> {
+        let (send, recv) = oneshot::channel();
+        self.job_channel.send(QuizStateJob::RoundAnswers(round, send)).await.expect("Send failed");
         recv.await.expect("Receive failed")
     }
 

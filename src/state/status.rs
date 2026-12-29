@@ -32,6 +32,13 @@ pub enum Event {
         title: String,
     },
     Ranking(Ranking),
+    /// The correct answers of a played round.
+    RoundAnswers {
+        id: usize,
+        total: usize,
+        title: Option<String>,
+        answers: Vec<QuestionAnswer>,
+    },
     Finished,
     Closed,
 }
@@ -47,6 +54,14 @@ pub struct RoundProgress {
     /// Players can go back to previous questions of the round to change their answer.
     #[serde(default)]
     pub revisit_questions: bool,
+}
+
+/// A question of a round together with its correct answer, if it has one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct QuestionAnswer {
+    pub display_title: String,
+    pub question_id: usize,
+    pub answer: Option<String>,
 }
 
 /// A question of the current round as shown to a player, together with the answer of that player.

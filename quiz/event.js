@@ -63,6 +63,8 @@ function onEventMessage(ev) {
 		onRoundEnd(data.RoundEnd);
 	} else if (data.Ranking) {
 		onRanking(data.Ranking);
+	} else if (data.RoundAnswers) {
+		onRoundAnswers(data.RoundAnswers);
 	} else if (data == "Finished") {
 		onFinished();
 	} else if (data == "Closed") {
@@ -328,6 +330,31 @@ function onRanking(ranking) {
 		table.appendChild(tr);
 	}
 	document.getElementById("main_frame").appendChild(table);
+}
+
+function onRoundAnswers(round) {
+	document.getElementById("sub_title").textContent = "Answers of round " + (round.id+1) + (round.title ? ": " + round.title : "");
+	document.getElementById("q_nr").innerHTML = "";
+	var frame = document.getElementById("main_frame");
+	frame.innerHTML = "";
+	var table = document.createElement('table');
+	var head = document.createElement('tr');
+	for (var text of ["", "Question", "Answer"]) {
+		var th = document.createElement('th');
+		th.textContent = text;
+		head.appendChild(th);
+	}
+	table.appendChild(head);
+	for (var [index,answer] of round.answers.entries()) {
+		var tr = document.createElement('tr');
+		for (var text of [(index+1) + ".", answer.display_title, answer.answer || "-"]) {
+			var td = document.createElement('td');
+			td.textContent = text;
+			tr.appendChild(td);
+		}
+		table.appendChild(tr);
+	}
+	frame.appendChild(table);
 }
 
 function onFinished() {

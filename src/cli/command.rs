@@ -129,7 +129,7 @@ pub async fn next(state: QuizStateService, sse: SseService) {
     let next = state.next().await;
     if let Some(e) = next {
         if let Event::RoundEnd{..} = e {
-            println!("End of round: use `grade` and `share` to show the standings, `next` continues with the next round.");
+            println!("End of round: use `grade` and `share` to show the standings, `answers` to show the correct answers, `next` continues with the next round.");
         }
         sse.send_event(e).await;
     }
@@ -167,6 +167,35 @@ pub async fn share_ranking(state: QuizStateService, sse: SseService) {
         sse.send_event(Event::Ranking(ranking)).await;
     } else {
         println!("There are ungraded answers left.\nUngraded questions:{:?}",ungraded_answers);
+    }
+}
+
+pub async fn share_answers(state: QuizStateService, sse: SseService, round: Option<usize>) {
+    if round == Some(0) {
+        println!("Round numbers start at 1.");
+        return;
+    }
+    if !continue_on_all_answered(state.clone()).await {
+        return
+    }
+
+    match state.round_answers(round.map(|r| r - 1)).await {
+        Ok(event) => {
+            if let Event::RoundAnswers{id, total, title, answers} = &event {
+                let mut table = Table::new("\t{:<}: {:<}\t{:<}")
+                    .with_heading(format!("Answers of round {}/{}: {}", id+1, total, title.clone().unwrap_or_default()));
+                for answer in answers {
+                    table.add_row(Row::new()
+                        .with_cell(answer.question_id)
+                        .with_cell(&answer.display_title)
+                        .with_cell(answer.answer.as_deref().unwrap_or("-")));
+                }
+                println!("{}", table);
+            }
+            sse.send_event(event).await;
+            println!("Use `next` to continue.");
+        },
+        Err(e) => println!("{}", e),
     }
 }
 

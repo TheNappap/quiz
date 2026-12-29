@@ -343,3 +343,33 @@ main#slide.final .ranking_title { color: var(--gold); }
 	background: rgba(76, 175, 80, 0.35);
 	transition: width 1s ease;
 }
+
+/* Answers of a round */
+.answers_list {
+	display: flex;
+	flex-direction: column;
+	gap: 1.2vmin;
+	width: 80vw;
+	min-height: 0;
+	overflow: hidden;
+}
+.answers_list.columns {
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	width: 94vw;
+}
+.answer_row {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4vmin;
+	padding: 1vmin 2.5vmin;
+	background: rgba(255, 255, 255, 0.08);
+	border-left: 0.6vmin solid var(--accent);
+	border-radius: 1vmin;
+	text-align: left;
+	animation: slide_in 0.4s ease backwards;
+}
+.answer_question { color: var(--muted); font-size: 2.4vmin; }
+.answer_nr { color: var(--gold); font-weight: bold; margin-right: 1vmin; }
+.answer_text { font-size: 3.4vmin; font-weight: bold; }
+.answer_text.missing { color: var(--muted); font-style: italic; font-weight: normal; }

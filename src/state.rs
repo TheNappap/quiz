@@ -7,7 +7,7 @@ mod service;
 
 pub use config::{Config, get_config};
 pub use question::{Answer, AnswerType, Question, QuestionType};
-pub use status::{Event, QuizStatus, Ranking, RoundQuestion, Score};
+pub use status::{Event, QuestionAnswer, QuizStatus, Ranking, RoundQuestion, Score};
 pub use service::QuizStateService;
 
 use std::path::PathBuf;

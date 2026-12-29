@@ -51,6 +51,11 @@ enum QuizCommand {
     Ranking,
     /// Share the current ranking to all users. It is shown as the final ranking once all questions are done, otherwise as an intermediate standing.
     Share,
+    /// Share the correct answers of a round to all users. A question of that round still in progress gets locked. Use `next` to continue.
+    Answers{
+        /// Number of the round (as shown by `questions`). Defaults to the last round of which all questions have been shown.
+        round: Option<usize>
+    },
     /// Question summary. Give a question id or use the current question.
     Qsumm{
         /// Id of the question to summarize.
@@ -113,6 +118,7 @@ pub async fn start(state: QuizStateService, sse: SseService, socket: SocketAddr)
             QuizCommand::Redo { id } => command::redo_question(state.clone(),sse.clone(), id).await,
             QuizCommand::Ranking            => command::ranking(state.clone()).await,
             QuizCommand::Share              => command::share_ranking(state.clone(),sse.clone()).await,
+            QuizCommand::Answers { round } => command::share_answers(state.clone(),sse.clone(), round).await,
             QuizCommand::Qsumm { id } => command::qsumm(state.clone(), id, false).await,
             QuizCommand::Grade { id } => command::grade(state.clone(), id).await,
             QuizCommand::Bonus { user, bonus} => command::add_bonus(state.clone(), user, bonus).await,

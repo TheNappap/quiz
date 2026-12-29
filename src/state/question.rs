@@ -128,6 +128,15 @@ impl Question {
         }
     }
 
+    /// The correct answer as shown to the players, for open questions the first accepted answer.
+    pub fn expected_answer(&self) -> Option<String> {
+        match &self.type_spec {
+            QuestionType::MultiChoice{options,answer} => Some(options[*answer].clone()),
+            QuestionType::MultiOption{options,answers} => Some(stringify_answers(options,answers)),
+            QuestionType::Open => self.accepted_answers.first().cloned(),
+        }
+    }
+
     pub fn get_answer_string(&self, answer: &AnswerType) -> String {
         match (&self.type_spec, answer) {
             (QuestionType::MultiChoice{options,..},AnswerType::MultiChoice(answer))
