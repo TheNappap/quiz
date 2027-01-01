@@ -1,0 +1,15 @@
+TODO's
+
+* Make UI for quiz app itself
+* Start count from 1 for rounds and questions etc.
+* Give consistent feedback for all commands
+* command to restart a round
+* grade ungraded answers of players as well as questions
+* edit quiz.config from app itself
+* giving bonus requires full name, better use some id or so, or at least make it work with names that have spaces and/or quotes
+* command to go to previous state
+* command like redo but immediately locked
+* slides should be able to have extra slides (e.g. explanation of rules), so custom slides need to be possible (could either be shown on app or not)
+* Make a nicer looking example/default app frontend
+* Make a separate close command, which is kinda like exit, but doesn't close the app itself, so users still get the end message when they refresh
+* Allow html embedding of app slides, so slides don't need to exactly respond to the app on every state
